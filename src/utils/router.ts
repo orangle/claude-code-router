@@ -5,6 +5,13 @@ import {
 } from "@anthropic-ai/sdk/resources/messages";
 import { get_encoding } from "tiktoken";
 import { log } from "./log";
+import {
+  getApiKeyManager,
+  getCurrentApiKey,
+  recordSuccess,
+  recordFailure,
+} from "./apiKeyManager";
+import { getRouterConfig } from "./routerManager";
 
 const enc = get_encoding("cl100k_base");
 
@@ -62,7 +69,42 @@ const calculateTokenCount = (
   return tokenCount;
 };
 
+/**
+ * Initialize API key manager for a provider if it has multiple keys
+ */
+function initializeProviderApiKeyManager(provider: any) {
+  if (provider.api_keys && Array.isArray(provider.api_keys) && provider.api_keys.length > 0) {
+    // Initialize API key manager for this provider
+    getApiKeyManager(provider.name, provider.api_keys);
+    
+    // Set the current active API key
+    const currentApiKey = getCurrentApiKey(provider.name);
+    if (currentApiKey) {
+      provider.api_key = currentApiKey;
+    }
+  }
+}
+
+/**
+ * Get all API keys for a provider (backward compatibility)
+ */
+function getProviderApiKeys(provider: any): string[] {
+  if (provider.api_keys && Array.isArray(provider.api_keys) && provider.api_keys.length > 0) {
+    return provider.api_keys;
+  }
+  
+  // Backward compatibility: if only api_key is provided, use it as single key
+  if (provider.api_key) {
+    return [provider.api_key];
+  }
+  
+  return [];
+}
+
 const getUseModel = async (req: any, tokenCount: number, config: any) => {
+  // 使用动态Router配置
+  const routerConfig = getRouterConfig(config);
+  
   if (req.body.model.includes(",")) {
     const [provider, model] = req.body.model.split(",");
     const finalProvider = config.Providers.find(
@@ -72,20 +114,22 @@ const getUseModel = async (req: any, tokenCount: number, config: any) => {
       (m: any) => m.toLowerCase() === model
     );
     if (finalProvider && finalModel) {
+      // Initialize API key manager for this provider
+      initializeProviderApiKeyManager(finalProvider);
       return `${finalProvider.name},${finalModel}`;
     }
     return req.body.model;
   }
   // if tokenCount is greater than the configured threshold, use the long context model
-  const longContextThreshold = config.Router.longContextThreshold || 60000;
-  if (tokenCount > longContextThreshold && config.Router.longContext) {
+  const longContextThreshold = routerConfig.longContextThreshold || 60000;
+  if (tokenCount > longContextThreshold && routerConfig.longContext) {
     log(
       "Using long context model due to token count:",
       tokenCount,
       "threshold:",
       longContextThreshold
     );
-    return config.Router.longContext;
+    return routerConfig.longContext;
   }
   if (
     req.body?.system?.length > 1 &&
@@ -105,29 +149,50 @@ const getUseModel = async (req: any, tokenCount: number, config: any) => {
   // If the model is claude-3-5-haiku, use the background model
   if (
     req.body.model?.startsWith("claude-3-5-haiku") &&
-    config.Router.background
+    routerConfig.background
   ) {
     log("Using background model for ", req.body.model);
-    return config.Router.background;
+    return routerConfig.background;
   }
   // if exits thinking, use the think model
-  if (req.body.thinking && config.Router.think) {
+  if (req.body.thinking && routerConfig.think) {
     log("Using think model for ", req.body.thinking);
-    return config.Router.think;
+    return routerConfig.think;
   }
   if (
     Array.isArray(req.body.tools) &&
     req.body.tools.some((tool: any) => tool.type?.startsWith("web_search")) &&
-    config.Router.webSearch
+    routerConfig.webSearch
   ) {
-    return config.Router.webSearch;
+    return routerConfig.webSearch;
   }
-  return config.Router!.default;
+  return routerConfig.default;
 };
+
+/**
+ * Initialize API key managers for all providers in config
+ */
+function initializeAllProviders(config: any) {
+  if (config.Providers && Array.isArray(config.Providers)) {
+    config.Providers.forEach((provider: any) => {
+      initializeProviderApiKeyManager(provider);
+    });
+  }
+}
+
+/**
+ * Get provider by name from config
+ */
+function getProviderByName(config: any, providerName: string): any {
+  return config.Providers?.find((p: any) => p.name.toLowerCase() === providerName.toLowerCase());
+}
 
 export const router = async (req: any, _res: any, config: any) => {
   const { messages, system = [], tools }: MessageCreateParamsBase = req.body;
   try {
+    // Initialize all API key managers
+    initializeAllProviders(config);
+    
     const tokenCount = calculateTokenCount(
       messages as MessageParam[],
       system,
@@ -147,10 +212,29 @@ export const router = async (req: any, _res: any, config: any) => {
     if (!model) {
       model = await getUseModel(req, tokenCount, config);
     }
+    
+    // Initialize API key manager for the selected provider
+    if (model && model.includes(",")) {
+      const [providerName] = model.split(",");
+      const provider = getProviderByName(config, providerName);
+      if (provider) {
+        initializeProviderApiKeyManager(provider);
+      }
+    }
+    
     req.body.model = model;
   } catch (error: any) {
     log("Error in router middleware:", error.message);
     req.body.model = config.Router!.default;
   }
   return;
+};
+
+// Export functions for API key management to be used by other modules
+export {
+  getCurrentApiKey,
+  recordSuccess,
+  recordFailure,
+  initializeProviderApiKeyManager,
+  getProviderByName,
 };

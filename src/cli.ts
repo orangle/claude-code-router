@@ -12,6 +12,14 @@ import { spawn, exec } from "child_process";
 import { PID_FILE, REFERENCE_COUNT_FILE } from "./constants";
 import fs, { existsSync, readFileSync } from "fs";
 import { join } from "path";
+import { 
+  getAvailableRouters, 
+  getCurrentRouter, 
+  setCurrentRouter, 
+  isValidRouterName, 
+  getRouterState 
+} from "./utils/routerManager";
+import { initConfig } from "./utils";
 
 const command = process.argv[2];
 
@@ -19,19 +27,27 @@ const HELP_TEXT = `
 Usage: ccr [command]
 
 Commands:
-  start         Start server 
+  start         Start server (foreground)
+  start -d      Start server in background (daemon)
+  daemon        Start server in background (daemon)
   stop          Stop server
   restart       Restart server
   status        Show server status
   code          Execute claude command
   ui            Open the web UI in browser
+  list          List all available router configurations
+  switch        Switch to a different router configuration
   -v, version   Show version information
   -h, help      Show help information
 
 Example:
   ccr start
+  ccr start -d
+  ccr daemon
   ccr code "Write a Hello World"
   ccr ui
+  ccr list
+  ccr switch Router-dev
 `;
 
 async function waitForService(
@@ -53,10 +69,50 @@ async function waitForService(
   return false;
 }
 
+async function startService(detached: boolean = false) {
+  // Check if service is already running
+  if (isServiceRunning()) {
+    console.log("✅ 服务已在后台运行中");
+    return;
+  }
+
+  if (detached) {
+    // Start in background (daemon mode)
+    console.log("正在后台启动 claude code router 服务...");
+    const cliPath = join(__dirname, "cli.js");
+    const startProcess = spawn("node", [cliPath, "start"], {
+      detached: true,
+      stdio: "ignore",
+    });
+
+    startProcess.on("error", (error) => {
+      console.error("启动服务失败:", error.message);
+      process.exit(1);
+    });
+
+    startProcess.unref();
+
+    if (await waitForService()) {
+      console.log("✅ 服务已成功在后台启动");
+    } else {
+      console.error("❌ 服务启动超时，请手动运行 `ccr start` 启动服务");
+      process.exit(1);
+    }
+  } else {
+    // Start in foreground
+    run();
+  }
+}
+
 async function main() {
+  const isDaemon = process.argv[3] === "-d";
+  
   switch (command) {
     case "start":
-      run();
+      await startService(isDaemon);
+      break;
+    case "daemon":
+      await startService(true);
       break;
     case "stop":
       try {
@@ -296,6 +352,85 @@ async function main() {
 
       startProcess.unref();
       console.log("✅ Service started successfully in the background.");
+      break;
+    case "list":
+      try {
+        const config = await initConfig();
+        const availableRouters = getAvailableRouters(config);
+        const currentRouter = getCurrentRouter();
+        const routerState = getRouterState();
+        
+        console.log("🔧 可用的Router配置:");
+        console.log("");
+        
+        availableRouters.forEach(routerName => {
+          const isCurrent = routerName === currentRouter;
+          const routerConfig = config[routerName];
+          const status = isCurrent ? "✅ 当前" : "  ";
+          
+          console.log(`${status} ${routerName}`);
+          if (routerConfig) {
+            console.log(`    默认模型: ${routerConfig.default || "未设置"}`);
+            console.log(`    后台模型: ${routerConfig.background || "未设置"}`);
+            console.log(`    思考模型: ${routerConfig.think || "未设置"}`);
+            console.log(`    长上下文模型: ${routerConfig.longContext || "未设置"}`);
+            console.log(`    长上下文阈值: ${routerConfig.longContextThreshold || 60000}`);
+            console.log(`    搜索模型: ${routerConfig.webSearch || "未设置"}`);
+          }
+          console.log("");
+        });
+        
+        if (routerState) {
+          const switchTime = new Date(routerState.lastSwitchTime).toLocaleString();
+          console.log(`⏰ 上次切换时间: ${switchTime}`);
+        }
+      } catch (error: any) {
+        console.error("❌ 获取Router配置失败:", error.message);
+        process.exit(1);
+      }
+      break;
+    case "switch":
+      const routerName = process.argv[3];
+      if (!routerName) {
+        console.error("❌ 请指定要切换的Router名称");
+        console.log("使用 'ccr list' 查看可用的Router配置");
+        process.exit(1);
+      }
+      
+      try {
+        const config = await initConfig();
+        
+        if (!isValidRouterName(config, routerName)) {
+          console.error(`❌ Router "${routerName}" 不存在`);
+          console.log("使用 'ccr list' 查看可用的Router配置");
+          process.exit(1);
+        }
+        
+        if (setCurrentRouter(routerName)) {
+          console.log(`✅ 已成功切换到Router: ${routerName}`);
+          
+          // 显示切换后的配置信息
+          const routerConfig = config[routerName];
+          if (routerConfig) {
+            console.log("");
+            console.log("🔧 新的Router配置:");
+            console.log(`  默认模型: ${routerConfig.default || "未设置"}`);
+            console.log(`  后台模型: ${routerConfig.background || "未设置"}`);
+            console.log(`  思考模型: ${routerConfig.think || "未设置"}`);
+            console.log(`  长上下文模型: ${routerConfig.longContext || "未设置"}`);
+            console.log(`  搜索模型: ${routerConfig.webSearch || "未设置"}`);
+          }
+          
+          console.log("");
+          console.log("💡 提示: Router切换立即生效，无需重启服务");
+        } else {
+          console.error(`❌ 切换到Router "${routerName}" 失败`);
+          process.exit(1);
+        }
+      } catch (error: any) {
+        console.error("❌ 切换Router失败:", error.message);
+        process.exit(1);
+      }
       break;
     case "-h":
     case "help":

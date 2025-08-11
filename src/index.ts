@@ -4,7 +4,7 @@ import { homedir } from "os";
 import { join } from "path";
 import { initConfig, initDir } from "./utils";
 import { createServer } from "./server";
-import { router } from "./utils/router";
+import { router, recordSuccess, recordFailure, getProviderByName } from "./utils/router";
 import { apiKeyAuth } from "./middleware/auth";
 import {
   cleanupPidFile,
@@ -94,8 +94,8 @@ async function run(options: RunOptions = {}) {
     },
   });
   // Add async preHandler hook for authentication
-  server.addHook("preHandler", async (req, reply) => {
-    return new Promise((resolve, reject) => {
+  server.addHook("preHandler", async (req: any, reply: any) => {
+    return new Promise<void>((resolve, reject) => {
       const done = (err?: Error) => {
         if (err) reject(err);
         else resolve();
@@ -104,11 +104,33 @@ async function run(options: RunOptions = {}) {
       apiKeyAuth(config)(req, reply, done).catch(reject);
     });
   });
-  server.addHook("preHandler", async (req, reply) => {
+  server.addHook("preHandler", async (req: any, reply: any) => {
     if(req.url.startsWith("/v1/messages")) {
       router(req, reply, config)
     }
   });
+  
+  // Add hook to handle API response and manage API key failures
+  server.addHook("onResponse", async (req: any, reply: any) => {
+    if (req.url.startsWith("/v1/messages") && req.body.model) {
+      const statusCode = reply.statusCode;
+      const model = req.body.model;
+      
+      if (model.includes(",")) {
+        const [providerName] = model.split(",");
+        
+        // Check if response indicates an authentication/API key error
+        if (statusCode === 401 || statusCode === 403) {
+          console.log(`🔑 Provider "${providerName}": Authentication error (${statusCode}), recording failure`);
+          recordFailure(providerName);
+        } else if (statusCode >= 200 && statusCode < 300) {
+          // Success response
+          recordSuccess(providerName);
+        }
+      }
+    }
+  });
+  
   server.start();
 }
 

@@ -4,6 +4,11 @@
       "name": "openrouter",
       "api_base_url": "https://openrouter.ai/api/v1/chat/completions",
       "api_key": "sk-xxx",
+      "api_keys": [
+        "sk-xxx-key1",
+        "sk-xxx-key2",
+        "sk-xxx-key3"
+      ],
       "models": [
         "google/gemini-2.5-pro-preview",
         "anthropic/claude-sonnet-4",
@@ -18,6 +23,11 @@
       "name": "deepseek",
       "api_base_url": "https://api.deepseek.com/chat/completions",
       "api_key": "sk-xxx",
+      "api_keys": [
+        "sk-xxx-primary",
+        "sk-xxx-backup1",
+        "sk-xxx-backup2"
+      ],
       "models": ["deepseek-chat", "deepseek-reasoner"],
       "transformer": {
         "use": ["deepseek"],
@@ -36,6 +46,10 @@
       "name": "gemini",
       "api_base_url": "https://generativelanguage.googleapis.com/v1beta/models/",
       "api_key": "sk-xxx",
+      "api_keys": [
+        "sk-xxx-gemini-1",
+        "sk-xxx-gemini-2"
+      ],
       "models": ["gemini-2.5-flash", "gemini-2.5-pro"],
       "transformer": {
         "use": ["gemini"]
@@ -45,6 +59,11 @@
       "name": "volcengine",
       "api_base_url": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
       "api_key": "sk-xxx",
+      "api_keys": [
+        "sk-xxx-volc-1",
+        "sk-xxx-volc-2",
+        "sk-xxx-volc-3"
+      ],
       "models": ["deepseek-v3-250324", "deepseek-r1-250528"],
       "transformer": {
         "use": ["deepseek"]
@@ -54,6 +73,10 @@
       "name": "siliconflow",
       "api_base_url": "https://api.siliconflow.cn/v1/chat/completions",
       "api_key": "sk-xxx",
+      "api_keys": [
+        "sk-xxx-silicon-1",
+        "sk-xxx-silicon-2"
+      ],
       "models": ["moonshotai/Kimi-K2-Instruct"],
       "transformer": {
         "use": [
@@ -111,6 +134,30 @@
     "longContext": "openrouter,google/gemini-2.5-pro-preview",
     "longContextThreshold": 60000,
     "webSearch": "gemini,gemini-2.5-flash"
+  },
+  "Router-dev": {
+    "default": "ollama,qwen2.5-coder:latest",
+    "background": "ollama,qwen2.5-coder:latest",
+    "think": "deepseek,deepseek-reasoner",
+    "longContext": "openrouter,google/gemini-2.5-pro-preview",
+    "longContextThreshold": 60000,
+    "webSearch": "gemini,gemini-2.5-flash"
+  },
+  "Router-production": {
+    "default": "openrouter,anthropic/claude-sonnet-4",
+    "background": "openrouter,anthropic/claude-3.5-sonnet",
+    "think": "openrouter,anthropic/claude-3.7-sonnet:thinking",
+    "longContext": "openrouter,google/gemini-2.5-pro-preview",
+    "longContextThreshold": 80000,
+    "webSearch": "gemini,gemini-2.5-pro"
+  },
+  "Router-experimental": {
+    "default": "volcengine,deepseek-v3-250324",
+    "background": "siliconflow,moonshotai/Kimi-K2-Instruct",
+    "think": "volcengine,deepseek-r1-250528",
+    "longContext": "modelscope,Qwen/Qwen3-Coder-480B-A35B-Instruct",
+    "longContextThreshold": 100000,
+    "webSearch": "dashscope,qwen3-coder-plus"
   },
   "APIKEY": "your-secret-key",
   "HOST": "0.0.0.0",

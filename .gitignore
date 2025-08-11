@@ -3,3 +3,7 @@ node_modules
 log.txt
 .idea
 dist
+
+.claude/settings.local.json
+.vscode/
+package-lock.json
